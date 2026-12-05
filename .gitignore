@@ -2,3 +2,6 @@
 *.backup
 .DS_Store
 __pycache__/
+
+evidence/
+backups/

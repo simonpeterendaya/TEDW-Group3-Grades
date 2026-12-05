@@ -1,4 +1,4 @@
-# Enterprise bus matrix
+﻿# Enterprise bus matrix
 
 The bus matrix shows which business process uses which dimension. Fill in **your office's row**: put an X under
 every dimension your fact table uses, and add your own dimensions in the last column. Put the filled table in your PDF.
@@ -6,7 +6,7 @@ every dimension your fact table uses, and add your own dimensions in the last co
 | Business process (office) | Fact table | dim_date | dim_term | dim_student | dim_program | dim_college | dim_course | dim_section | Your own dimensions |
 |---|---|---|---|---|---|---|---|---|---|
 | Enrollment (Registrar) | | | | | | | | | |
-| Grading (Grades) | | | | | | | | | |
+| Grading (Grades) | fct_grade | X | X | X | X | X | X | X | None |
 | Billing and payments (Student Accounts) | | | | | | | | | |
 | LMS activity (LMS) | | | | | | | | | |
 | Admissions and scholarships (Admissions) | | | | | | | | | |
@@ -32,3 +32,4 @@ could break, one question about the grain, one about a dimension, and one sugges
 
 Send your star schema diagram to the group that reviews you through Canvas Inbox, early enough for them to write the
 critique before the submission date. Put the critique you wrote, and the one you received, in your PDF.
+
