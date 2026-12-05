@@ -101,3 +101,73 @@ Your teacher has the expected counts for each step and will compare.
 
 The CSV files hold the same rows as the SQL files. Use them if your group loads with dbt or Python.
 An empty value in a CSV arrives as `NULL` in the database.
+
+---
+
+# Group 4 Implementation
+
+## Requirements
+
+- PostgreSQL 16 with command-line tools
+- Git
+- Windows PowerShell
+
+## Rebuild on a Fresh Database
+
+Clone the repository:
+
+```powershell
+git clone https://github.com/simonpeterendaya/TEDW-Group4-Grades.git
+cd TEDW-Group4-Grades
+```
+
+Ensure the PostgreSQL 16 bin folder is available in PATH.
+
+Execute:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\rebuild.ps1
+```
+
+For PostgreSQL running on port 5433:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\rebuild.ps1 -PgPort 5433
+```
+
+The script executes the initial load, CDC, tests, rerun,
+analytical queries, optimization, security and integration.
+
+It requires a new database and does not overwrite an existing one.
+
+## Expected Final Results
+
+| Metric | Result |
+|---|---:|
+| Source rows | 4197 |
+| Fact rows | 4141 |
+| Rejected rows | 26 |
+| Duplicates removed | 30 |
+| Failed grades | 183 |
+| Incomplete grades | 34 |
+| Failure rate | 4.46% |
+| Quality tests passed | 6 of 6 |
+| Rerun record differences | 0 |
+
+## Security Test
+
+After rebuilding, set the dean role password:
+
+```powershell
+psql -U postgres -d tedw -c "\password tedw_dean_ccs"
+```
+
+Run sql/13_security_test.sql as postgres and tedw_dean_ccs.
+Use the correct PostgreSQL port when connecting.
+
+## Documentation
+
+- docs/09_architecture_model.md
+- docs/10_lineage.md
+- docs/11_runbook.md
+
