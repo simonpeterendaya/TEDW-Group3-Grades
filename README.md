@@ -106,6 +106,16 @@ An empty value in a CSV arrives as `NULL` in the database.
 
 # Group 4 Implementation
 
+## Team and Roles
+
+| Member | Role |
+|---|---|
+| Gethan Kaleb J. Mangona | Data Architect |
+| Rak Andre P. Atienza | ETL Engineer |
+| Jared Ezekiel L. Dandan | Data Steward |
+| Simon Peter M. Endaya | Performance Tuner |
+| Juan Miguel Quilantang | Query Analyst |
+
 ## Requirements
 
 - PostgreSQL 16 with command-line tools
