@@ -1,183 +1,117 @@
-# TEDW office pack: Grades and academic standing
+# UST Campus Store Warehouse: Starting Kit
 
-CSELEC1C Data Warehousing · Course Project: Thomasian Enterprise Data Warehouse · assigned to **Project Group 3**
+CSELEC1C Data Warehousing · Final Case Study (Group) · 100 points
 
-Everything your group needs to build this office's data mart is in this folder. Make a new GitHub repository
-for your group, copy this folder into it, and work there. The data is practice data made for this course.
-It is not real student data.
+This is the starting kit named in the assignment. Make a new GitHub repository for your group,
+copy everything in this folder into it, and work there.
+
+The data is practice data made for this course. It is not real store, student or staff data.
 
 ## What you are given, and what you build
 
-| Given | Where |
-|---|---|
-| The shared dimensions every mart uses, already loaded with data | `shared/01_shared_dimensions.sql` |
-| Your office's raw source data (SQL for `psql`, and the same rows as CSV) | `source/01_grades_source.sql`, `source/csv/` |
-| A change batch that arrives after your first load | `source/02_grades_changes.sql` |
-| What each source column means and what counts as valid | `docs/00_source_data_dictionary.md` |
-| The class standards every group follows | `docs/01_team_contract.md` |
-| The bus matrix to fill in your row | `docs/02_bus_matrix.md` |
-| What to put in your PDF, criterion by criterion | `docs/03_evidence_checklist.md` |
-| How to start a dashboard tool (the dashboard is optional) | `docs/04_dashboard_quick_start.md` |
-| Templates | `docs/05_lineage_template.md`, `docs/06_runbook_template.md`, `docs/07_peer_evaluation_form.md` |
-| The words used in the project, in plain terms | `docs/08_glossary.md` |
+There is **no pre-made mart**. You get the design and the raw data. Your group builds and loads the mart.
 
-There is **no pre-made mart**. Staging, cleaning, the fact and your own dimensions, the tests, the loads,
-the queries, the governed metric, security and the runbook are your work. Reuse the patterns you built in the
-Campus Store case study.
+| Given in this kit | Where |
+|---|---|
+| The business questions | `docs/01_business_questions.md` |
+| The grain and the star schema | `docs/02_grain_and_star_schema.md`, empty tables in `sql/00_setup/02_star_schema.sql` |
+| The architecture decision record (ADR) | `docs/03_ADR-001_architecture.md` |
+| The raw source files | `source/` (SQL files for `psql`, and the same data as CSV in `source/csv/`) |
+| What each source column means and what counts as valid | `docs/04_source_data_dictionary.md` |
+| The repository skeleton | `sql/`, `dashboard/`, `evidence/` — files with the task and a `TODO` |
+| What to put in your PDF | `docs/05_evidence_checklist.md` |
+| Templates | `docs/06_lineage_template.md`, `docs/07_runbook_template.md` |
+
+Everything marked `TODO` is your work: staging, cleaning rules, loads, tests, CDC, history, queries,
+the metric, the dashboard, security, the recovery drill and the runbook.
 
 ## Set up (10 minutes)
 
-You need PostgreSQL 16 with `psql`. In a terminal, inside this folder (not inside `psql`):
+You need PostgreSQL 16 with `psql`. Load the source the same way you loaded `lecture7_db.sql`.
+In a terminal, inside this folder (not inside `psql`):
 
 ```
-createdb tedw
-psql -d tedw -f shared/01_shared_dimensions.sql
-psql -d tedw -f source/01_grades_source.sql
-psql -d tedw
+createdb campus_store
+psql -d campus_store -f source/01_campus_store_source.sql
+psql -d campus_store -f sql/00_setup/01_schemas.sql
+psql -d campus_store -f sql/00_setup/02_star_schema.sql
+psql -d campus_store
 ```
 
-Each file prints row counts when it finishes. To start over at any time: `dropdb tedw`, then run the commands again.
+The first file prints the row counts of the source. `src.sales` should have 8,815 rows.
+To start over at any time: `dropdb campus_store`, then run the four commands again.
 
-**Rules for the source.** Schema `src` is the office's system. Read from it, never edit it by hand. Only the
-numbered files change it. Run each of them **once**, in order.
+**Rules for the source.** Schema `src` is the store's system. Read from it, never edit it by hand.
+Only the numbered files in `source/` change it. Run each of those files **once**, in order, and only
+when the task tells you to.
 
-**Rules for the shared dimensions.** Schema `shared` is the same for all six groups. Use its keys in your fact.
-Do not change its keys or codes. If you think something in it is wrong, tell your teacher.
+If your group uses dbt or Python instead of plain SQL, keep the same layers and table names. The CSV
+copies in `source/csv/` hold the same rows as the SQL files.
 
 ## What happens in the source, and when
 
-| File | What happened | You use it for |
+| File | What happened at the store | You use it in |
 |---|---|---|
-| `source/01_grades_source.sql` | The first extract. Load date to use: **2026-06-07** | First full load, cleaning, tests, audit totals |
-| `source/02_grades_changes.sql` | Grades for 2025-2 that were posted late (new rows), `INC` grades that were completed, and approved grade changes (the same `grade_id`, new grade, newer `updated_at`). | Incremental (CDC) load. Write down your watermark **before** you run it |
-| A third file, given in class on presentation day | The office's system is upgraded. You are not told what changes. | **Long Test 4**, taken by your group right after the presentations. It is not part of the project PDF |
+| `01_campus_store_source.sql` | Sales from Aug 4, 2025 to Apr 30, 2026; products, branches, customers, the academic calendar; the three enrollment extracts | Session 1 |
+| `02_source_changes_to_may07.sql` | The store kept selling (May 2 to 7). A few older rows were corrected. | Session 2, CDC with a watermark |
+| `03_change_log_may08_to_14.sql` | The POS vendor sent a change log for May 8 to 14 instead of table access | Session 2, CDC with a change log |
+| `04_price_change_may15.sql` | Prices changed on May 15 and new products were added. Sales of May 15 and 16. | Session 2, SCD Type 2 |
+| `05_late_sales_and_new_column_may19.sql` | The POS was upgraded: a new column. Sales of May 18 and 19, and some late sales. | Session 2, late and changed data |
+| `06_reextract_2026-03-17.sql` | One past day is sent again because a branch's sales were missing | Session 2, rerun and backfill |
 
-## Your mart
+## The three sessions
 
-**Fact table.** `fct_grade`, a **transaction** fact. Grain: **one row per final grade** (one student, one course, one term).
+Each member leads the tasks of the role they will own in the Course Project. In a 4-member group the
+Data Architect also covers the Data Steward. Everyone must be able to explain every part.
 
-**Facts.** `grade_value`, `units`, `grade_points` (grade × units), `is_failed` (1 or 0), `is_incomplete` (1 or 0). A term GWA is the sum of grade points divided by the sum of units.
+### Session 1: Initial load and data quality (35 points)
 
-**Dimensions.** `dim_student`, `dim_course`, `dim_section`, `dim_term`, `dim_date` (the day the grade was posted). All are shared.
+| # | Task | Your code goes in | Lead |
+|---|---|---|---|
+| 1 | Staging: load the source into `stg_` tables, unchanged | `sql/01_staging/` | ETL Engineer |
+| 2 | Cleaning rules: trim and fix codes, standardize dates, remove exact duplicates | `sql/02_intermediate/` | ETL Engineer |
+| 3 | Surrogate keys: load dimensions first, then look up keys and load `fct_sales` | `sql/03_marts/01_…`, `02_…` | ETL Engineer |
+| 4 | Audit totals: row counts and peso totals of source and warehouse match | `sql/04_tests/02_audit_totals.sql` | Data Steward |
+| 5 | Shared tables: student, term, college, program from the enrollment extracts | `sql/02_intermediate/03_…`, `sql/03_marts/03_…` | Data Architect |
+| 6 | Data-quality tests, reject table, alert | `sql/04_tests/01_…`, `03_…` | Data Steward |
 
-This is the starting point, not the finished design. The star schema, the SCD type of each attribute and
-the reasons are your group's work (Data Architect).
+### Session 2: Change handling and analytics (35 points)
 
-## Business questions
+| # | Task | Your code goes in | Lead |
+|---|---|---|---|
+| 1 | CDC load: with a watermark, then with a change log | `sql/05_cdc/01_…`, `02_…` | ETL Engineer |
+| 2 | SCD Type 2: a product price changes, old sales keep the old price | `sql/05_cdc/03_…` | Data Architect, ETL Engineer |
+| 3 | Late and changed data: a late sale and a new source column | `sql/05_cdc/04_…` | ETL Engineer |
+| 4 | Rerun and backfill: totals do not change | `sql/05_cdc/05_…` | ETL Engineer, Data Steward |
+| 5 | Layered model: staging, intermediate, mart | the folder layout of `sql/` | Data Architect |
+| 6 | Analytical SQL: ROLLUP or CUBE and window functions, with checked totals | `sql/06_analytics/` | Query Analyst |
+| 7 | One governed metric, "net sales", and a small dashboard | `sql/03_marts/04_…`, `dashboard/` | Query Analyst |
 
-Your mart must answer five questions. Start from these. You may replace up to two with your own.
+The Performance Tuner shows `EXPLAIN (ANALYZE, BUFFERS)` for the fact load lookup (Session 1) and for
+one business question before and after an index or summary table (Session 2), read the way you read
+plans in the Joins, Sorting and Memory lab.
 
-| # | Question |
-|---|---|
-| Q1 | What is the failure rate (grade 5.00) per college, per course and per term, with a subtotal at each level and a grand total? |
-| Q2 | What is each student's GWA per term, and who is on probation? For this project, probation means a term GWA above 2.50. |
-| Q3 | Who are the top 5 students of each program in each term, by GWA? (1.00 is the best grade.) |
-| Q4 | How did each student's GWA change from 2025-1 to 2025-2? |
-| Q5 | How many `INC` grades are still open per college, before and after the change batch? |
+### Session 3: Governance and recovery (30 points)
 
-At least one answer must use `ROLLUP` or `CUBE` with subtotals checked against the grand total, and at least
-one must use a window function.
-
-## Your deep-dive topic
-
-**Late-arriving grades and grade changes.** Load file 02 with a watermark on `updated_at`. Show the watermark before and after, the rows picked up split into inserted and updated, one `INC` row before and after, and each student's GWA changing only where a grade changed. Then run the whole load again and show that every total is the same.
-
-The deep dive is graded inside the rubric criterion it belongs to. `docs/03_evidence_checklist.md` says where.
-
-## Row-level security for this mart
-
-One policy is enough: a college dean role that sees only the grades of courses offered by that college. Test it by connecting as that role.
+| # | Task | Your work goes in | Lead |
+|---|---|---|---|
+| 1 | Row-level security: a branch manager sees only its own branch, tested as that role | `sql/07_security/` | Data Steward |
+| 2 | Lineage: how data flows from the source files to the dashboard | `docs/06_lineage_template.md` | Data Steward |
+| 3 | Backup and recovery: back up, break a table on purpose, restore, record the time | `sql/08_ops/` | Performance Tuner |
+| 4 | Runbook: one page | `docs/07_runbook_template.md` | ETL Engineer, all |
+| 5 | Demo: the whole flow in 5 minutes | live | all |
 
 ## How you know your numbers are right
 
 You are not given the expected totals. Your proof is your own audit query: source rows = loaded rows
-+ rejected rows + duplicates removed, and every difference is explained. Run it after every load.
-Your teacher has the expected counts for each step and will compare.
++ rejected rows + duplicates removed, and every peso of difference is explained. Run it after every
+load. Your teacher has the expected totals for each step and will compare.
 
-## Files in `source/csv/`
+## What you submit
 
-- `grades.csv`
-- `grades_changes.csv`
+One member submits for the group:
 
-The CSV files hold the same rows as the SQL files. Use them if your group loads with dbt or Python.
-An empty value in a CSV arrives as `NULL` in the database.
+1. The link to your GitHub repository.
+2. One PDF named `GroupName_CampusStore.pdf` with the evidence for each session. Follow `docs/05_evidence_checklist.md`.
 
----
-
-# Group 4 Implementation
-
-## Team and Roles
-
-| Member | Role |
-|---|---|
-| Gethan Kaleb J. Mangona | Data Architect |
-| Rak Andre P. Atienza | ETL Engineer |
-| Jared Ezekiel L. Dandan | Data Steward |
-| Simon Peter M. Endaya | Performance Tuner |
-| Juan Miguel Quilantang | Query Analyst |
-
-## Requirements
-
-- PostgreSQL 16 with command-line tools
-- Git
-- Windows PowerShell
-
-## Rebuild on a Fresh Database
-
-Clone the repository:
-
-```powershell
-git clone https://github.com/simonpeterendaya/TEDW-Group4-Grades.git
-cd TEDW-Group4-Grades
-```
-
-Ensure the PostgreSQL 16 bin folder is available in PATH.
-
-Execute:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\rebuild.ps1
-```
-
-For PostgreSQL running on port 5433:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\rebuild.ps1 -PgPort 5433
-```
-
-The script executes the initial load, CDC, tests, rerun,
-analytical queries, optimization, security and integration.
-
-It requires a new database and does not overwrite an existing one.
-
-## Expected Final Results
-
-| Metric | Result |
-|---|---:|
-| Source rows | 4197 |
-| Fact rows | 4141 |
-| Rejected rows | 26 |
-| Duplicates removed | 30 |
-| Failed grades | 183 |
-| Incomplete grades | 34 |
-| Failure rate | 4.46% |
-| Quality tests passed | 6 of 6 |
-| Rerun record differences | 0 |
-
-## Security Test
-
-After rebuilding, set the dean role password:
-
-```powershell
-psql -U postgres -d tedw -c "\password tedw_dean_ccs"
-```
-
-Run sql/13_security_test.sql as postgres and tedw_dean_ccs.
-Use the correct PostgreSQL port when connecting.
-
-## Documentation
-
-- docs/09_architecture_model.md
-- docs/10_lineage.md
-- docs/11_runbook.md
-
+Your README must let someone run the whole thing on a fresh laptop: the commands, in order.
