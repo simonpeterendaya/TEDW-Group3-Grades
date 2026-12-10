@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS audit.branch_manager_access (
     branch_code text NOT NULL REFERENCES mart.dim_branch (branch_code)
 );
 
--- 2. Create group role and two branch manager roles (idempotent, NOBYPASSRLS)
+-- 2. Create group role and managers without embedded passwords. Set local passwords interactively with psql \password; existing passwords are not changed.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'campus_branch_manager') THEN
@@ -15,11 +15,11 @@ BEGIN
     END IF;
 
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mgr_bks_main') THEN
-        CREATE ROLE mgr_bks_main LOGIN PASSWORD 'campus_mgr' NOBYPASSRLS;
+        CREATE ROLE mgr_bks_main LOGIN NOBYPASSRLS;
     END IF;
 
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mgr_cnt_tyk') THEN
-        CREATE ROLE mgr_cnt_tyk LOGIN PASSWORD 'campus_mgr' NOBYPASSRLS;
+        CREATE ROLE mgr_cnt_tyk LOGIN NOBYPASSRLS;
     END IF;
 END;
 $$;

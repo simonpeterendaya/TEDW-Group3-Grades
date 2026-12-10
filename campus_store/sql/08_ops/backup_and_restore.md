@@ -42,4 +42,15 @@ psql -d campus_store_recovery -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM mart.f
 
 The CASCADE dropped the governed net sales view and daily branch materialized view. Restore brought back the table, sequence, keys, policy and ACL. The SQL scripts rebuilt views and reapplied role grants/RLS. Both manager restrictions were verified after restore.
 
-The table-only archive requires existing dimensions, schemas and roles. For whole-database disaster recovery use a separate complete database backup and a plan for cluster roles. The original Bash scripts remain available; the recorded Windows drill used native PostgreSQL commands.
+The table-only archive requires existing dimensions, schemas and roles. For whole-database disaster recovery use a separate complete database backup and a plan for cluster roles. The revised Bash scripts create backups outside Git and perform simulated failures only in a newly created recovery clone. The recorded Windows drill used native PostgreSQL commands.
+
+### Bash helpers (revised safeguards)
+
+From `campus_store/`, as the database owner, with PostgreSQL 16 tools and connection settings configured:
+
+```bash
+bash sql/08_ops/backup.sh campus_store "$HOME/fct_sales.dump"
+bash sql/08_ops/restore.sh "$HOME/fct_sales.dump"
+```
+
+Use a new archive path if the file already exists. Run the drill immediately after backup, without concurrent changes to the original. The restore helper validates the archive and creates its own recovery clone; it never drops the original fact table. It retains the clone for inspection. Its whole-second timing is separate from the measured Windows drill above.

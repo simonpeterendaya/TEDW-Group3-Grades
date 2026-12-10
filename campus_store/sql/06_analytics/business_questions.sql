@@ -127,34 +127,40 @@ FROM monthly_branch
 ORDER BY branch_code, year_month;
 
 -- ============================================================
--- Q4b: Canteen 7-day moving average of daily net sales
+-- Q4b: Canteen 7-calendar-day moving average of recorded daily net sales.
+-- Fill dates without recorded transactions with zero within each branch's
+-- observed sales period. Missing feeds are not proof of zero actual sales.
+-- First six dates use a partial window; show ten latest dates per canteen.
 -- ============================================================
 WITH canteen_daily AS (
-    SELECT
-        db.branch_code,
-        dd.full_date,
-        SUM(v.net_sales) AS daily_net_sales
+    SELECT db.branch_code, dd.full_date, SUM(v.net_sales) AS daily_net_sales
     FROM mart.v_net_sales v
     JOIN mart.dim_branch db ON db.branch_key = v.branch_key
-    JOIN shared.dim_date dd ON dd.date_key   = v.date_key
+    JOIN shared.dim_date dd ON dd.date_key = v.date_key
     WHERE db.branch_type = 'CANTEEN'
     GROUP BY db.branch_code, dd.full_date
+), bounds AS (
+    SELECT branch_code, MIN(full_date) AS first_date, MAX(full_date) AS last_date
+    FROM canteen_daily GROUP BY branch_code
+), calendar_daily AS (
+    SELECT b.branch_code, d.full_date,
+           COALESCE(s.daily_net_sales, 0) AS daily_net_sales,
+           (s.full_date IS NOT NULL) AS has_recorded_sales
+    FROM bounds b
+    JOIN shared.dim_date d ON d.full_date BETWEEN b.first_date AND b.last_date
+    LEFT JOIN canteen_daily s ON s.branch_code = b.branch_code AND s.full_date = d.full_date
+), averages AS (
+    SELECT branch_code, full_date, daily_net_sales, has_recorded_sales,
+           ROUND(AVG(daily_net_sales) OVER w, 2) AS moving_avg_7d,
+           COUNT(*) OVER w AS days_in_window,
+           ROW_NUMBER() OVER (PARTITION BY branch_code ORDER BY full_date DESC) AS latest_rank
+    FROM calendar_daily
+    WINDOW w AS (PARTITION BY branch_code ORDER BY full_date ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)
 )
-SELECT
-    branch_code,
-    full_date,
-    daily_net_sales,
-    ROUND(
-        AVG(daily_net_sales) OVER (
-            PARTITION BY branch_code
-            ORDER BY full_date
-            ROWS BETWEEN 6 PRECEDING AND CURRENT ROW
-        ), 2
-    ) AS moving_avg_7d
-FROM canteen_daily
-ORDER BY branch_code, full_date DESC
-LIMIT 20;
-
+SELECT branch_code, full_date, daily_net_sales, has_recorded_sales, moving_avg_7d, days_in_window
+FROM averages
+WHERE latest_rank <= 10
+ORDER BY branch_code, full_date DESC;
 -- ============================================================
 -- Q5a: Do canteen sales rise in exam weeks? (Exam vs non-exam avg daily net sales)
 -- ============================================================

@@ -81,7 +81,7 @@ psql -X -d campus_store -c "\password mgr_bks_main"
 psql -X -d campus_store -U mgr_bks_main -W -c "SELECT session_user, current_user;" -c "SELECT SUM(net_sales) FROM mart.v_net_sales;"
 ```
 
-Run the password command only to configure the local test role. The manager should see BKS-MAIN only (1,915 rows, PHP 615,484.50). The administrator sees all four branches.
+New manager roles have no embedded passwords. Configure each required local test login interactively using `psql -d campus_store -c "\password mgr_bks_main"` or `\password mgr_cnt_tyk`. Rotate any earlier default password; do not commit credentials. The manager should see BKS-MAIN only (1,915 rows, PHP 615,484.50). The administrator sees all four branches.
 
 Recovery instructions and results: [backup and restore](sql/08_ops/backup_and_restore.md). Perform deliberate failure only in a separate cloned test database.
 
@@ -105,3 +105,9 @@ Expected: 9,359 rows; PHP 1,541,594.50; zero resurrected deletes.
 - [Reporting](dashboard/README.md)
 
 The three original session logs are retained. Additional Windows verification logs are submission evidence. The final submission is the repository link and `Group3_CampusStore.pdf`, with a live five-minute demo. Do not commit passwords or database dumps. Source changes must be applied through the numbered source scripts, not manual edits.
+
+## Supplemental QA
+
+Q4b uses seven calendar days of recorded canteen net sales, filling missing transaction dates with zero within each branch's observed period; this does not establish that a missing feed had zero actual sales. The initial freshness alert remains relevant. The result displays ten recent calendar dates per canteen.
+
+`sql/04_tests/04_watermark_batch_audit.sql` is an isolated replay of source file 02, not a routine production test. Use a newly created database named `campus_store_qa_<timestamp>`, load only Session 1 first, then execute the audit script once. It snapshots pre-CDC facts and reconciles raw batch rows and pesos with inserted, updated, rejected, duplicate and replaced amounts. Never run it against the completed warehouse. `sql/04_tests/05_security_grants.sql` is a read-only permissions check.
