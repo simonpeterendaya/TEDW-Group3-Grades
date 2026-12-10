@@ -36,12 +36,22 @@ where six marts must join through shared dimensions.
 - Type 2 makes the product lookup depend on the sale time. Late sales must be checked.
 - Shared dimensions need agreed standards (see `02_grain_and_star_schema.md`).
 
-## Decisions left to your group
+## Group 3 implementation decisions
 
-Add your own records below this one (ADR-002, ADR-003, …), one short paragraph each:
+### ADR-002 — Plain SQL
+Use PostgreSQL 16 and psql with plain SQL scripts in the numbered layers. This keeps the course project reproducible without extra ETL tools.
 
-- Plain SQL scripts or dbt, and why.
-- What a delete in the change log does to your fact table.
-- Where the new source column goes in the star schema.
-- Which rule you use when two source rows disagree about the same student, course or receipt line.
-- Every change you made to the given tables.
+### ADR-003 — Change-log deletes
+Apply I/U/D events in LSN order, deduplicate repeated event deliveries, and persist the last LSN in `audit.sales_changelog_watermark`. Delete the matching receipt line from `mart.fct_sales` and retain its key in `audit.sales_deleted_keys` so a full rerun cannot resurrect it. Replaying the change log produced no new events.
+
+### ADR-004 — POS schema upgrade
+Keep `order_channel` in `src.sales`, `stg.stg_sales` and `mart.fct_sales` (and expose it in `mart.v_net_sales`). It describes the receipt line, so a separate dimension is unnecessary for this small categorical field. Old records retain NULL rather than an invented channel; the receipt-line grain is unchanged.
+
+### ADR-005 — Conflicting records and cleaning
+For receipt lines, normalize the natural key and keep the latest parsed `updated_at` using the cleaning rank; reject invalid rows with reasons. For students, normalize IDs and college spellings; the shared student load selects one record per student ID ordered by year level descending (NULL last), then full name. Blank or unrecognized college spellings remain NULL in the cleaning view. The course extract is normalized in `int.int_enroll_courses_clean`; it is not loaded as a separate course dimension by this mart. Conflicting course attributes and completely tied receipt or student records need explicit steward review rather than an invented business rule.
+
+### ADR-006 — Additional objects and schema changes
+The implemented extensions include raw staging copies with load metadata, intermediate cleaning views and the deduplicated sales table, reject records, load/quality audit tables, watermark and deletion tracking, `order_channel`, the governed net sales view, the daily branch materialized view, and branch-manager access mapping and RLS. The materialized view preaggregates branch/day sales to accelerate analytics; refresh it after fact changes. Restrict use of the aggregate to authorized users, since a materialized view does not automatically inherit the fact table's RLS.
+
+### ADR-007 — Recovery
+Use a PostgreSQL custom-format fact-table backup and demonstrate recovery in an isolated clone. Restore the table and its constraints, recreate the dependent metric and summary views, reapply security, and compare before/after totals. This drill is table-level recovery, not a full disaster recovery test.

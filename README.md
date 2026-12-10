@@ -104,7 +104,7 @@ An empty value in a CSV arrives as `NULL` in the database.
 
 ---
 
-# Group 4 Implementation
+# Group 3 Implementation
 
 ## Team and Roles
 
@@ -127,8 +127,8 @@ An empty value in a CSV arrives as `NULL` in the database.
 Clone the repository:
 
 ```powershell
-git clone https://github.com/simonpeterendaya/TEDW-Group4-Grades.git
-cd TEDW-Group4-Grades
+git clone https://github.com/simonpeterendaya/TEDW-Group3-Grades.git
+cd TEDW-Group3-Grades
 ```
 
 Ensure the PostgreSQL 16 bin folder is available in PATH.

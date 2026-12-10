@@ -1,117 +1,107 @@
-# UST Campus Store Warehouse: Starting Kit
+# Group 3 — UST Campus Store Warehouse
 
-CSELEC1C Data Warehousing · Final Case Study (Group) · 100 points
+CSELEC1C Data Warehousing | Final Case Study | PostgreSQL 16 / plain SQL
 
-This is the starting kit named in the assignment. Make a new GitHub repository for your group,
-copy everything in this folder into it, and work there.
+This warehouse uses a Kimball star schema at one receipt line per fact row. The source data is synthetic course practice data.
 
-The data is practice data made for this course. It is not real store, student or staff data.
+## Team and roles
 
-## What you are given, and what you build
-
-There is **no pre-made mart**. You get the design and the raw data. Your group builds and loads the mart.
-
-| Given in this kit | Where |
+| Member | Role |
 |---|---|
-| The business questions | `docs/01_business_questions.md` |
-| The grain and the star schema | `docs/02_grain_and_star_schema.md`, empty tables in `sql/00_setup/02_star_schema.sql` |
-| The architecture decision record (ADR) | `docs/03_ADR-001_architecture.md` |
-| The raw source files | `source/` (SQL files for `psql`, and the same data as CSV in `source/csv/`) |
-| What each source column means and what counts as valid | `docs/04_source_data_dictionary.md` |
-| The repository skeleton | `sql/`, `dashboard/`, `evidence/` — files with the task and a `TODO` |
-| What to put in your PDF | `docs/05_evidence_checklist.md` |
-| Templates | `docs/06_lineage_template.md`, `docs/07_runbook_template.md` |
+| Gethan Kaleb J. Mangona | Data Architect |
+| Rak Andre P. Atienza | ETL Engineer |
+| Jared Ezekiel L. Dandan | Data Steward |
+| Simon Peter M. Endaya | Performance Tuner |
+| Juan Miguel Quilantang | Query Analyst |
 
-Everything marked `TODO` is your work: staging, cleaning rules, loads, tests, CDC, history, queries,
-the metric, the dashboard, security, the recovery drill and the runbook.
+## Reproduce on a fresh database
 
-## Set up (10 minutes)
+Install PostgreSQL 16 (server and command-line tools) and Git. Start the server. In a terminal:
 
-You need PostgreSQL 16 with `psql`. Load the source the same way you loaded `lecture7_db.sql`.
-In a terminal, inside this folder (not inside `psql`):
-
+```text
+git clone https://github.com/simonpeterendaya/TEDW-Group3-Grades.git
+cd TEDW-Group3-Grades/campus_store
 ```
+
+For Windows PowerShell, adjust the port and install path to match your server:
+
+```powershell
+$env:Path = "C:\Program Files\PostgreSQL\16\bin;$env:Path"
+$env:PGHOST = "localhost"
+$env:PGPORT = "5433"
+$env:PGUSER = "postgres"
+psql --version
+psql -d postgres -c "SHOW server_version;"
+```
+
+Use a PostgreSQL administrator for database creation and role setup. Enter passwords at prompts; do not commit credentials. On macOS/Linux use the corresponding shell environment variables.
+
+Run the following commands from `campus_store/`. Use a NEW database only. If `createdb` fails (including if the database already exists), stop. Do not replay numbered source files on a populated warehouse. Each psql command stops at the first SQL error; stop and investigate any nonzero exit code before the next command.
+
+### Session 1 — initial load
+
+```sh
 createdb campus_store
-psql -d campus_store -f source/01_campus_store_source.sql
-psql -d campus_store -f sql/00_setup/01_schemas.sql
-psql -d campus_store -f sql/00_setup/02_star_schema.sql
-psql -d campus_store
+psql -X -d campus_store -v ON_ERROR_STOP=1 -P pager=off -f source/01_campus_store_source.sql -f sql/00_setup/01_schemas.sql -f sql/00_setup/02_star_schema.sql
+psql -X -d campus_store -v ON_ERROR_STOP=1 -P pager=off -f sql/01_staging/01_stage_source.sql -f sql/02_intermediate/02_clean_dimensions.sql -f sql/02_intermediate/01_clean_sales.sql -f sql/02_intermediate/03_clean_enrollment.sql -f sql/03_marts/01_load_dimensions.sql -f sql/03_marts/03_shared_dimensions.sql -f sql/03_marts/02_load_fct_sales.sql
+psql -X -d campus_store -v ON_ERROR_STOP=1 -P pager=off -f sql/04_tests/02_audit_totals.sql -f sql/04_tests/01_data_quality_tests.sql -f sql/04_tests/03_freshness_alert.sql
 ```
 
-The first file prints the row counts of the source. `src.sales` should have 8,815 rows.
-To start over at any time: `dropdb campus_store`, then run the four commands again.
+Expected: 8,815 source rows = 8,780 fact rows + 20 rejects + 15 duplicates. Zero row and peso variance; fact net sales PHP 1,467,081.20. Four DQ checks pass; the freshness test intentionally flags BKS-QPAV (7 days behind as of 2026-05-01). The Session 1 tests use the initial snapshot date, so capture them before later batches.
 
-**Rules for the source.** Schema `src` is the store's system. Read from it, never edit it by hand.
-Only the numbered files in `source/` change it. Run each of those files **once**, in order, and only
-when the task tells you to.
+### Session 2 — changes and analytics
 
-If your group uses dbt or Python instead of plain SQL, keep the same layers and table names. The CSV
-copies in `source/csv/` hold the same rows as the SQL files.
+Run in order, once per source file. The repeated change-log transformation is intentional.
 
-## What happens in the source, and when
+```sh
+psql -X -d campus_store -v ON_ERROR_STOP=1 -P pager=off -f source/02_source_changes_to_may07.sql -c "SET client_min_messages = notice;" -f sql/05_cdc/01_watermark_load.sql
+psql -X -d campus_store -v ON_ERROR_STOP=1 -P pager=off -f source/03_change_log_may08_to_14.sql -c "SET client_min_messages = notice;" -f sql/05_cdc/02_change_log_load.sql -f sql/05_cdc/02_change_log_load.sql
+psql -X -d campus_store -v ON_ERROR_STOP=1 -P pager=off -f source/04_price_change_may15.sql -c "SET client_min_messages = notice;" -f sql/05_cdc/03_scd2_product_price.sql -f sql/05_cdc/01_watermark_load.sql
+psql -X -d campus_store -v ON_ERROR_STOP=1 -P pager=off -f source/05_late_sales_and_new_column_may19.sql -c "SET client_min_messages = notice;" -f sql/05_cdc/04_late_data_and_new_column.sql
+psql -X -d campus_store -v ON_ERROR_STOP=1 -P pager=off -f source/06_reextract_2026-03-17.sql -c "SET client_min_messages = notice;" -f sql/05_cdc/05_rerun_and_backfill.sql
+psql -X -d campus_store -v ON_ERROR_STOP=1 -P pager=off -f sql/03_marts/04_metric_net_sales.sql -f sql/06_analytics/business_questions.sql
+```
 
-| File | What happened at the store | You use it in |
-|---|---|---|
-| `01_campus_store_source.sql` | Sales from Aug 4, 2025 to Apr 30, 2026; products, branches, customers, the academic calendar; the three enrollment extracts | Session 1 |
-| `02_source_changes_to_may07.sql` | The store kept selling (May 2 to 7). A few older rows were corrected. | Session 2, CDC with a watermark |
-| `03_change_log_may08_to_14.sql` | The POS vendor sent a change log for May 8 to 14 instead of table access | Session 2, CDC with a change log |
-| `04_price_change_may15.sql` | Prices changed on May 15 and new products were added. Sales of May 15 and 16. | Session 2, SCD Type 2 |
-| `05_late_sales_and_new_column_may19.sql` | The POS was upgraded: a new column. Sales of May 18 and 19, and some late sales. | Session 2, late and changed data |
-| `06_reextract_2026-03-17.sql` | One past day is sent again because a branch's sales were missing | Session 2, rerun and backfill |
+| Checkpoint | Fact rows | Net sales (PHP) |
+|---|---:|---:|
+| Initial load | 8780 | 1467081.20 |
+| May 7 watermark | 8968 | 1494477.50 |
+| Change log | 9175 | 1517328.50 |
+| May 16 watermark | 9244 | 1528161.50 |
+| Late data | 9345 | 1540838.50 |
+| Backfill | 9359 | 1541594.50 |
 
-## The three sessions
+Check the CDC notices, saved watermarks, deleted keys and totals at every stage. The first watermark picks up 195 rows (188 inserted, 5 updated, 1 rejected, 1 duplicate removed). Change log replay changes nothing. Backfill March 17 goes from 27 to 41 rows and is idempotent. ROLLUP/CUBE checks return true. The reporting metric is `SUM(net_sales)` from `mart.v_net_sales`.
 
-Each member leads the tasks of the role they will own in the Course Project. In a 4-member group the
-Data Architect also covers the Data Steward. Everyone must be able to explain every part.
+### Session 3 — security and recovery
 
-### Session 1: Initial load and data quality (35 points)
+```sh
+psql -X -d campus_store -v ON_ERROR_STOP=1 -P pager=off -f sql/07_security/01_row_level_security.sql
+psql -X -d campus_store -c "\password mgr_bks_main"
+psql -X -d campus_store -U mgr_bks_main -W -c "SELECT session_user, current_user;" -c "SELECT SUM(net_sales) FROM mart.v_net_sales;"
+```
 
-| # | Task | Your code goes in | Lead |
-|---|---|---|---|
-| 1 | Staging: load the source into `stg_` tables, unchanged | `sql/01_staging/` | ETL Engineer |
-| 2 | Cleaning rules: trim and fix codes, standardize dates, remove exact duplicates | `sql/02_intermediate/` | ETL Engineer |
-| 3 | Surrogate keys: load dimensions first, then look up keys and load `fct_sales` | `sql/03_marts/01_…`, `02_…` | ETL Engineer |
-| 4 | Audit totals: row counts and peso totals of source and warehouse match | `sql/04_tests/02_audit_totals.sql` | Data Steward |
-| 5 | Shared tables: student, term, college, program from the enrollment extracts | `sql/02_intermediate/03_…`, `sql/03_marts/03_…` | Data Architect |
-| 6 | Data-quality tests, reject table, alert | `sql/04_tests/01_…`, `03_…` | Data Steward |
+Run the password command only to configure the local test role. The manager should see BKS-MAIN only (1,915 rows, PHP 615,484.50). The administrator sees all four branches.
 
-### Session 2: Change handling and analytics (35 points)
+Recovery instructions and results: [backup and restore](sql/08_ops/backup_and_restore.md). Perform deliberate failure only in a separate cloned test database.
 
-| # | Task | Your code goes in | Lead |
-|---|---|---|---|
-| 1 | CDC load: with a watermark, then with a change log | `sql/05_cdc/01_…`, `02_…` | ETL Engineer |
-| 2 | SCD Type 2: a product price changes, old sales keep the old price | `sql/05_cdc/03_…` | Data Architect, ETL Engineer |
-| 3 | Late and changed data: a late sale and a new source column | `sql/05_cdc/04_…` | ETL Engineer |
-| 4 | Rerun and backfill: totals do not change | `sql/05_cdc/05_…` | ETL Engineer, Data Steward |
-| 5 | Layered model: staging, intermediate, mart | the folder layout of `sql/` | Data Architect |
-| 6 | Analytical SQL: ROLLUP or CUBE and window functions, with checked totals | `sql/06_analytics/` | Query Analyst |
-| 7 | One governed metric, "net sales", and a small dashboard | `sql/03_marts/04_…`, `dashboard/` | Query Analyst |
+## Final verification (administrator)
 
-The Performance Tuner shows `EXPLAIN (ANALYZE, BUFFERS)` for the fact load lookup (Session 1) and for
-one business question before and after an index or summary table (Session 2), read the way you read
-plans in the Joins, Sorting and Memory lab.
+```sh
+psql -X -d campus_store -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM mart.fct_sales;" -c "SELECT SUM(net_sales) FROM mart.v_net_sales;" -c "SELECT COUNT(*) FROM audit.sales_deleted_keys d JOIN mart.fct_sales f ON f.receipt_no=d.receipt_no AND f.line_no=d.line_no;"
+```
 
-### Session 3: Governance and recovery (30 points)
+Expected: 9,359 rows; PHP 1,541,594.50; zero resurrected deletes.
 
-| # | Task | Your work goes in | Lead |
-|---|---|---|---|
-| 1 | Row-level security: a branch manager sees only its own branch, tested as that role | `sql/07_security/` | Data Steward |
-| 2 | Lineage: how data flows from the source files to the dashboard | `docs/06_lineage_template.md` | Data Steward |
-| 3 | Backup and recovery: back up, break a table on purpose, restore, record the time | `sql/08_ops/` | Performance Tuner |
-| 4 | Runbook: one page | `docs/07_runbook_template.md` | ETL Engineer, all |
-| 5 | Demo: the whole flow in 5 minutes | live | all |
+## Documentation and evidence
 
-## How you know your numbers are right
+- [Business questions](docs/01_business_questions.md)
+- [Grain and star schema](docs/02_grain_and_star_schema.md)
+- [Architecture decisions](docs/03_ADR-001_architecture.md)
+- [Source dictionary](docs/04_source_data_dictionary.md)
+- [Evidence checklist](docs/05_evidence_checklist.md)
+- [Lineage](docs/06_lineage_template.md)
+- [Runbook](docs/07_runbook_template.md)
+- [Reporting](dashboard/README.md)
 
-You are not given the expected totals. Your proof is your own audit query: source rows = loaded rows
-+ rejected rows + duplicates removed, and every peso of difference is explained. Run it after every
-load. Your teacher has the expected totals for each step and will compare.
-
-## What you submit
-
-One member submits for the group:
-
-1. The link to your GitHub repository.
-2. One PDF named `GroupName_CampusStore.pdf` with the evidence for each session. Follow `docs/05_evidence_checklist.md`.
-
-Your README must let someone run the whole thing on a fresh laptop: the commands, in order.
+The three original session logs are retained. Additional Windows verification logs are submission evidence. The final submission is the repository link and `Group3_CampusStore.pdf`, with a live five-minute demo. Do not commit passwords or database dumps. Source changes must be applied through the numbered source scripts, not manual edits.
