@@ -1,10 +1,47 @@
--- SESSION 1, task 6: Freshness test and a simple alert         Lead: Data Steward
--- Rule (from the store): every branch sells Monday to Saturday. A branch is STALE when its
--- newest sale is more than 2 days older than the load date.
--- The Session 1 load date is 2026-05-01. Use that date, not today's date.
--- Alert = something a person will see: a row in an audit.alert table and a clear message
--- (RAISE WARNING, or a non-zero exit code in your run script) when a test fails or data is stale.
---
--- Evidence: the alert firing. Say which branch is stale and for how many days.
+-- SESSION 1, task 6: Freshness alert (load_date = 2026-05-01)
+\set ON_ERROR_STOP on
 
--- TODO
+SELECT
+    db.branch_code,
+    db.branch_name,
+    MAX(fs.sold_at::date)                        AS newest_sale_date,
+    DATE '2026-05-01'                            AS load_date,
+    (DATE '2026-05-01' - MAX(fs.sold_at::date))  AS days_behind,
+    CASE
+        WHEN MAX(fs.sold_at::date) IS NULL OR (DATE '2026-05-01' - MAX(fs.sold_at::date)) > 2
+            THEN 'STALE'
+        ELSE 'FRESH'
+    END AS feed_status
+FROM mart.dim_branch db
+LEFT JOIN mart.fct_sales fs
+  ON fs.branch_key = db.branch_key
+GROUP BY db.branch_code, db.branch_name
+ORDER BY days_behind DESC NULLS FIRST;
+
+DO $$
+DECLARE
+    v_stale_summary text;
+BEGIN
+    SELECT STRING_AGG(
+        branch_code || ' (newest=' || COALESCE(newest_sale_date::text, 'NONE') || ', ' || COALESCE(days_behind::text, 'N/A') || ' days behind)',
+        '; '
+    )
+    INTO v_stale_summary
+    FROM (
+        SELECT
+            db.branch_code,
+            MAX(fs.sold_at::date) AS newest_sale_date,
+            (DATE '2026-05-01' - MAX(fs.sold_at::date)) AS days_behind
+        FROM mart.dim_branch db
+        LEFT JOIN mart.fct_sales fs
+          ON fs.branch_key = db.branch_key
+        GROUP BY db.branch_code
+    ) b
+    WHERE newest_sale_date IS NULL OR days_behind > 2;
+
+    IF v_stale_summary IS NOT NULL THEN
+        RAISE WARNING 'STALE BRANCH FEED ALERT as of 2026-05-01: %', v_stale_summary;
+    ELSE
+        RAISE NOTICE 'All branches are fresh within 2 days of 2026-05-01.';
+    END IF;
+END $$;

@@ -1,0 +1,477 @@
+=== STEP 1a: WATERMARK CDC (MAY 2-7) ===
+SET
+BEGIN
+DO
+COPY 190
+UPDATE 1
+UPDATE 1
+UPDATE 1
+UPDATE 1
+UPDATE 1
+COMMIT
+ stage  |   pipeline_name    | watermark_updated_at | load_date  
+--------+--------------------+----------------------+------------
+ BEFORE | campus_store_sales | 2026-04-30 16:58:03  | 2026-05-01
+(1 row)
+
+ stage  |      receipt_no       | line_no | quantity | discount_amount | line_amount |  source_updated_at  
+--------+-----------------------+---------+----------+-----------------+-------------+---------------------
+ BEFORE | CNT-TYK-20260427-0006 |       1 |        1 |            0.00 |       85.00 | 2026-04-27 07:54:35
+(1 row)
+
+psql:sql/05_cdc/01_watermark_load.sql:198: NOTICE:  Watermark CDC complete: before=2026-04-30 16:58:03, after=2026-05-07 17:55:31, picked_up=195, inserted=188, updated=5, rejected=1
+DO
+ stage |   pipeline_name    | watermark_updated_at | load_date  
+-------+--------------------+----------------------+------------
+ AFTER | campus_store_sales | 2026-05-07 17:55:31  | 2026-05-08
+(1 row)
+
+ stage |      receipt_no       | line_no | quantity | discount_amount | line_amount |  source_updated_at  
+-------+-----------------------+---------+----------+-----------------+-------------+---------------------
+ AFTER | CNT-TYK-20260427-0006 |       1 |        2 |            0.00 |      170.00 | 2026-05-04 09:10:05
+(1 row)
+
+ fct_rows | fact_sale_pesos | fact_refund_pesos | fact_net_sales 
+----------+-----------------+-------------------+----------------
+     8968 |      1509266.80 |          14789.30 |     1494477.50
+(1 row)
+
+=== STEP 1b: CHANGE LOG CDC (MAY 8-14) - PASS 1 ===
+SET
+BEGIN
+DROP TABLE
+CREATE TABLE
+COPY 224
+COMMIT
+CREATE TABLE
+INSERT 0 1
+CREATE TABLE
+psql:sql/05_cdc/02_change_log_load.sql:23: NOTICE:  table "stg_sales_change_log" does not exist, skipping
+DROP TABLE
+SELECT 224
+psql:sql/05_cdc/02_change_log_load.sql:176: NOTICE:  Change log CDC complete: last_lsn 0 -> 48222510, unique_events=220, I=210, U=7, D=3
+DO
+     pipeline_name      | last_lsn |          updated_at           
+------------------------+----------+-------------------------------
+ campus_store_changelog | 48222510 | 2026-12-11 02:35:24.615046+08
+(1 row)
+
+       receipt_no       | line_no | deleted_lsn | rows_in_fct_sales 
+------------------------+---------+-------------+-------------------
+ CNT-CARP-20260514-0004 |       1 |    48222421 |                 0
+ CNT-TYK-20260513-0002  |       1 |    48222451 |                 0
+ CNT-CARP-20260506-0005 |       1 |    48222510 |                 0
+(3 rows)
+
+ fct_rows | fact_net_sales 
+----------+----------------
+     9175 |     1517328.50
+(1 row)
+
+=== STEP 1b: CHANGE LOG CDC (MAY 8-14) - PASS 2 (IDEMPOTENCY) ===
+psql:sql/05_cdc/02_change_log_load.sql:8: NOTICE:  relation "sales_changelog_watermark" already exists, skipping
+CREATE TABLE
+INSERT 0 0
+psql:sql/05_cdc/02_change_log_load.sql:20: NOTICE:  relation "sales_deleted_keys" already exists, skipping
+CREATE TABLE
+DROP TABLE
+SELECT 224
+psql:sql/05_cdc/02_change_log_load.sql:176: NOTICE:  Change log CDC: 0 new events after lsn=48222510 (idempotent rerun: nothing changed)
+DO
+     pipeline_name      | last_lsn |          updated_at           
+------------------------+----------+-------------------------------
+ campus_store_changelog | 48222510 | 2026-12-11 02:35:24.615046+08
+(1 row)
+
+       receipt_no       | line_no | deleted_lsn | rows_in_fct_sales 
+------------------------+---------+-------------+-------------------
+ CNT-CARP-20260514-0004 |       1 |    48222421 |                 0
+ CNT-TYK-20260513-0002  |       1 |    48222451 |                 0
+ CNT-CARP-20260506-0005 |       1 |    48222510 |                 0
+(3 rows)
+
+ fct_rows | fact_net_sales 
+----------+----------------
+     9175 |     1517328.50
+(1 row)
+
+=== STEP 2: SCD TYPE 2 PRICE CHANGE (MAY 15-16) ===
+SET
+BEGIN
+DO
+UPDATE 1
+UPDATE 1
+UPDATE 1
+COPY 2
+COPY 69
+COMMIT
+TRUNCATE TABLE
+INSERT 0 43
+UPDATE 0
+UPDATE 3
+INSERT 0 3
+INSERT 0 2
+ product_key | product_code |       product_name       | unit_price |     valid_from      |      valid_to       | is_current 
+-------------+--------------+--------------------------+------------+---------------------+---------------------+------------
+           3 | BK-0003      | PE Shirt                 |     350.00 | 1900-01-01 00:00:00 | 2026-05-15 06:00:00 | f
+          41 | BK-0003      | PE Shirt                 |     380.00 | 2026-05-15 06:00:00 | 9999-12-31 23:59:59 | t
+          21 | CN-0001      | Rice Meal, Chicken Adobo |      85.00 | 1900-01-01 00:00:00 | 2026-05-15 06:00:00 | f
+          42 | CN-0001      | Rice Meal, Chicken Adobo |      95.00 | 2026-05-15 06:00:00 | 9999-12-31 23:59:59 | t
+          32 | CN-0012      | Bottled Water, 500 ml    |      20.00 | 1900-01-01 00:00:00 | 2026-05-15 06:00:00 | f
+          43 | CN-0012      | Bottled Water, 500 ml    |      25.00 | 2026-05-15 06:00:00 | 9999-12-31 23:59:59 | t
+(6 rows)
+
+ stage  |   pipeline_name    | watermark_updated_at | load_date  
+--------+--------------------+----------------------+------------
+ BEFORE | campus_store_sales | 2026-05-07 17:55:31  | 2026-05-08
+(1 row)
+
+ stage  |      receipt_no       | line_no | quantity | discount_amount | line_amount |  source_updated_at  
+--------+-----------------------+---------+----------+-----------------+-------------+---------------------
+ BEFORE | CNT-TYK-20260427-0006 |       1 |        2 |            0.00 |      170.00 | 2026-05-04 09:10:05
+(1 row)
+
+psql:sql/05_cdc/01_watermark_load.sql:198: NOTICE:  Watermark CDC complete: before=2026-05-07 17:55:31, after=2026-05-16 17:40:59, picked_up=69, inserted=69, updated=0, rejected=0
+DO
+ stage |   pipeline_name    | watermark_updated_at | load_date  
+-------+--------------------+----------------------+------------
+ AFTER | campus_store_sales | 2026-05-16 17:40:59  | 2026-05-17
+(1 row)
+
+ stage |      receipt_no       | line_no | quantity | discount_amount | line_amount |  source_updated_at  
+-------+-----------------------+---------+----------+-----------------+-------------+---------------------
+ AFTER | CNT-TYK-20260427-0006 |       1 |        2 |            0.00 |      170.00 | 2026-05-04 09:10:05
+(1 row)
+
+ fct_rows | fact_sale_pesos | fact_refund_pesos | fact_net_sales 
+----------+-----------------+-------------------+----------------
+     9244 |      1543785.80 |          15624.30 |     1528161.50
+(1 row)
+
+=== STEP 3: LATE DATA & NEW COLUMN (MAY 18-19) ===
+SET
+BEGIN
+ALTER TABLE
+COPY 101
+COMMIT
+ALTER TABLE
+ALTER TABLE
+psql:sql/05_cdc/04_late_data_and_new_column.sql:141: NOTICE:  May 19 upgrade + late sales loaded: picked_up=101, watermark 2026-05-16 17:40:59 -> 2026-05-19 17:55:34
+DO
+   order_channel    | stg_rows 
+--------------------+----------
+ (PRE-UPGRADE NULL) |     9079
+ COUNTER            |       85
+ PREORDER_APP       |       16
+(3 rows)
+
+   order_channel    | fct_rows 
+--------------------+----------
+ (PRE-UPGRADE NULL) |     9244
+ COUNTER            |       85
+ PREORDER_APP       |       16
+(3 rows)
+
+      receipt_no       | line_no |       sold_at       |  source_updated_at  | product_code | product_key | dim_unit_price | sale_unit_price |     valid_from      |      valid_to       | is_current 
+-----------------------+---------+---------------------+---------------------+--------------+-------------+----------------+-----------------+---------------------+---------------------+------------
+ CNT-TYK-20260513-9001 |       1 | 2026-05-13 12:20:11 | 2026-05-18 08:05:30 | CN-0001      |          21 |          85.00 |           85.00 | 1900-01-01 00:00:00 | 2026-05-15 06:00:00 | f
+ CNT-TYK-20260514-9002 |       1 | 2026-05-14 12:21:11 | 2026-05-18 08:05:31 | CN-0012      |          32 |          20.00 |           20.00 | 1900-01-01 00:00:00 | 2026-05-15 06:00:00 | f
+(2 rows)
+
+=== STEP 4: RERUN & BACKFILL (2026-03-17) ===
+SET
+BEGIN
+DROP TABLE
+CREATE TABLE
+COPY 41
+COMMIT
+    stage     | fct_rows | net_sales  | resurrected_deletes 
+--------------+----------+------------+---------------------
+ BEFORE_RERUN |     9345 | 1540838.50 |                   0
+(1 row)
+
+INSERT 0 9135
+    stage    | fct_rows | net_sales  | resurrected_deletes 
+-------------+----------+------------+---------------------
+ AFTER_RERUN |     9345 | 1540838.50 |                   0
+(1 row)
+
+      stage      | mar17_rows | mar17_net_sales | other_days_rows | other_days_net_sales 
+-----------------+------------+-----------------+-----------------+----------------------
+ BEFORE_BACKFILL |         27 |         6139.00 |            9318 |           1534699.50
+(1 row)
+
+CREATE PROCEDURE
+CALL
+         stage         | mar17_rows | mar17_net_sales | other_days_rows | other_days_net_sales 
+-----------------------+------------+-----------------+-----------------+----------------------
+ AFTER_BACKFILL_PASS_1 |         41 |         6895.00 |            9318 |           1534699.50
+(1 row)
+
+CALL
+         stage         | mar17_rows | mar17_net_sales | other_days_rows | other_days_net_sales 
+-----------------------+------------+-----------------+-----------------+----------------------
+ AFTER_BACKFILL_PASS_2 |         41 |         6895.00 |            9318 |           1534699.50
+(1 row)
+
+=== STEP 5: GOVERNED METRIC (NET SALES) ===
+CREATE VIEW
+  check_name   | grand_total_net_sales 
+---------------+-----------------------
+ BY_BRANCH_SUM |            1541594.50
+ BY_TERM_SUM   |            1541594.50
+(2 rows)
+
+=== STEP 6: ANALYTICAL SQL (Q1-Q6 + PLAN) ===
+   branch_type    |                    branch_name                    | term_code | net_sales  
+------------------+---------------------------------------------------+-----------+------------
+ BOOKSTORE        | Campus Bookstore Annex, Quadricentennial Pavilion | 2025-1    |  304962.20
+ BOOKSTORE        | Campus Bookstore Annex, Quadricentennial Pavilion | 2025-2    |  271871.80
+ BOOKSTORE        | Campus Bookstore Annex, Quadricentennial Pavilion | ALL TERMS |  576834.00
+ BOOKSTORE        | Campus Bookstore, Main Building                   | 2025-1    |  328488.70
+ BOOKSTORE        | Campus Bookstore, Main Building                   | 2025-2    |  286995.80
+ BOOKSTORE        | Campus Bookstore, Main Building                   | ALL TERMS |  615484.50
+ BOOKSTORE        | ALL BRANCHES                                      | ALL TERMS | 1192318.50
+ CANTEEN          | Campus Canteen, Multi-Deck Carpark                | 2025-1    |   84702.00
+ CANTEEN          | Campus Canteen, Multi-Deck Carpark                | 2025-2    |   85569.00
+ CANTEEN          | Campus Canteen, Multi-Deck Carpark                | ALL TERMS |  170271.00
+ CANTEEN          | Campus Canteen, Tan Yan Kee Student Center        | 2025-1    |   91148.00
+ CANTEEN          | Campus Canteen, Tan Yan Kee Student Center        | 2025-2    |   87857.00
+ CANTEEN          | Campus Canteen, Tan Yan Kee Student Center        | ALL TERMS |  179005.00
+ CANTEEN          | ALL BRANCHES                                      | ALL TERMS |  349276.00
+ ALL BRANCH TYPES | ALL BRANCHES                                      | ALL TERMS | 1541594.50
+(15 rows)
+
+ detail_sum | branch_subtotal_sum | branch_type_subtotal_sum | grand_total | all_levels_match 
+------------+---------------------+--------------------------+-------------+------------------
+ 1541594.50 |          1541594.50 |               1541594.50 |  1541594.50 | t
+(1 row)
+
+    category     |   customer_type    | grouping_id | net_sales  
+-----------------+--------------------+-------------+------------
+ Accessories     | STAFF              |           0 |    7506.00
+ Accessories     | STUDENT            |           0 |   27460.00
+ Accessories     | UNKNOWN            |           0 |   33860.00
+ Accessories     | ALL CUSTOMER TYPES |           1 |   68826.00
+ Books           | STAFF              |           0 |   42795.00
+ Books           | STUDENT            |           0 |  164870.00
+ Books           | UNKNOWN            |           0 |  167918.00
+ Books           | ALL CUSTOMER TYPES |           1 |  375583.00
+ Drinks          | STAFF              |           0 |   10005.00
+ Drinks          | STUDENT            |           0 |   36593.00
+ Drinks          | UNKNOWN            |           0 |   35908.00
+ Drinks          | ALL CUSTOMER TYPES |           1 |   82506.00
+ Meals           | STAFF              |           0 |   20820.00
+ Meals           | STUDENT            |           0 |   73545.00
+ Meals           | UNKNOWN            |           0 |   80320.00
+ Meals           | ALL CUSTOMER TYPES |           1 |  174685.00
+ School Supplies | STAFF              |           0 |   20101.50
+ School Supplies | STUDENT            |           0 |   76466.00
+ School Supplies | UNKNOWN            |           0 |   82322.00
+ School Supplies | ALL CUSTOMER TYPES |           1 |  178889.50
+ Snacks          | STAFF              |           0 |   10710.00
+ Snacks          | STUDENT            |           0 |   34510.00
+ Snacks          | UNKNOWN            |           0 |   36965.00
+ Snacks          | ALL CUSTOMER TYPES |           1 |   82185.00
+ Uncategorized   | STAFF              |           0 |    4815.00
+ Uncategorized   | STUDENT            |           0 |   17515.00
+ Uncategorized   | UNKNOWN            |           0 |   14495.00
+ Uncategorized   | ALL CUSTOMER TYPES |           1 |   36825.00
+ Uniform         | STAFF              |           0 |   60795.00
+ Uniform         | STUDENT            |           0 |  238430.00
+ Uniform         | UNKNOWN            |           0 |  242870.00
+ Uniform         | ALL CUSTOMER TYPES |           1 |  542095.00
+ ALL CATEGORIES  | STAFF              |           2 |  177547.50
+ ALL CATEGORIES  | STUDENT            |           2 |  669389.00
+ ALL CATEGORIES  | UNKNOWN            |           2 |  694658.00
+ ALL CATEGORIES  | ALL CUSTOMER TYPES |           3 | 1541594.50
+(36 rows)
+
+ detail_sum | category_subtotal_sum | customer_type_subtotal_sum | grand_total | all_levels_match 
+------------+-----------------------+----------------------------+-------------+------------------
+ 1541594.50 |            1541594.50 |                 1541594.50 |  1541594.50 | t
+(1 row)
+
+ branch_code | term_code | sales_rank | product_code |             product_name             | net_sales 
+-------------+-----------+------------+--------------+--------------------------------------+-----------
+ BKS-MAIN    | 2025-1    |          1 | BK-0002      | Type A Uniform Blouse (Female)       |  36766.00
+ BKS-MAIN    | 2025-1    |          2 | BK-0001      | Type A Uniform Polo (Male)           |  36400.00
+ BKS-MAIN    | 2025-1    |          3 | BK-0016      | Introduction to Programming Textbook |  34155.00
+ BKS-MAIN    | 2025-1    |          4 | BK-0014      | Database Systems Textbook            |  32480.00
+ BKS-MAIN    | 2025-1    |          5 | BK-0015      | Calculus Textbook                    |  31326.00
+ BKS-MAIN    | 2025-2    |          1 | BK-0001      | Type A Uniform Polo (Male)           |  34190.00
+ BKS-MAIN    | 2025-2    |          2 | BK-0015      | Calculus Textbook                    |  31464.00
+ BKS-MAIN    | 2025-2    |          3 | BK-0002      | Type A Uniform Blouse (Female)       |  31124.00
+ BKS-MAIN    | 2025-2    |          4 | BK-0012      | Scientific Calculator                |  28375.00
+ BKS-MAIN    | 2025-2    |          5 | BK-0004      | PE Jogging Pants                     |  26112.00
+ BKS-QPAV    | 2025-1    |          1 | BK-0001      | Type A Uniform Polo (Male)           |  49595.00
+ BKS-QPAV    | 2025-1    |          2 | BK-0002      | Type A Uniform Blouse (Female)       |  34906.00
+ BKS-QPAV    | 2025-1    |          3 | BK-0012      | Scientific Calculator                |  26000.00
+ BKS-QPAV    | 2025-1    |          4 | BK-0003      | PE Shirt                             |  25585.00
+ BKS-QPAV    | 2025-1    |          5 | BK-0016      | Introduction to Programming Textbook |  24955.00
+ BKS-QPAV    | 2025-2    |          1 | BK-0001      | Type A Uniform Polo (Male)           |  30160.00
+ BKS-QPAV    | 2025-2    |          2 | BK-0002      | Type A Uniform Blouse (Female)       |  28830.00
+ BKS-QPAV    | 2025-2    |          3 | BK-0012      | Scientific Calculator                |  28375.00
+ BKS-QPAV    | 2025-2    |          4 | BK-0003      | PE Shirt                             |  27360.00
+ BKS-QPAV    | 2025-2    |          5 | BK-0004      | PE Jogging Pants                     |  26448.00
+ CNT-CARP    | 2025-1    |          1 | CN-0001      | Rice Meal, Chicken Adobo             |  11560.00
+ CNT-CARP    | 2025-1    |          2 | CN-0002      | Rice Meal, Pork Sinigang             |   8280.00
+ CNT-CARP    | 2025-1    |          3 | CN-0003      | Rice Meal, Fish Fillet               |   7735.00
+ CNT-CARP    | 2025-1    |          4 | CN-0006      | Chicken Sandwich                     |   5115.00
+ CNT-CARP    | 2025-1    |          5 | CN-0004      | Pancit Canton                        |   4920.00
+ CNT-CARP    | 2025-2    |          1 | CN-0001      | Rice Meal, Chicken Adobo             |   9920.00
+ CNT-CARP    | 2025-2    |          2 | CN-0003      | Rice Meal, Fish Fillet               |   9860.00
+ CNT-CARP    | 2025-2    |          3 | CN-0002      | Rice Meal, Pork Sinigang             |   8190.00
+ CNT-CARP    | 2025-2    |          4 | CN-0004      | Pancit Canton                        |   5880.00
+ CNT-CARP    | 2025-2    |          5 | CN-0006      | Chicken Sandwich                     |   5830.00
+ CNT-TYK     | 2025-1    |          1 | CN-0001      | Rice Meal, Chicken Adobo             |  11900.00
+ CNT-TYK     | 2025-1    |          2 | CN-0002      | Rice Meal, Pork Sinigang             |   9900.00
+ CNT-TYK     | 2025-1    |          3 | CN-0003      | Rice Meal, Fish Fillet               |   8755.00
+ CNT-TYK     | 2025-1    |          4 | CN-0005      | Spaghetti                            |   5980.00
+ CNT-TYK     | 2025-1    |          5 | CN-0004      | Pancit Canton                        |   5880.00
+ CNT-TYK     | 2025-2    |          1 | CN-0001      | Rice Meal, Chicken Adobo             |  11495.00
+ CNT-TYK     | 2025-2    |          2 | CN-0002      | Rice Meal, Pork Sinigang             |  10080.00
+ CNT-TYK     | 2025-2    |          3 | CN-0003      | Rice Meal, Fish Fillet               |   8755.00
+ CNT-TYK     | 2025-2    |          4 | CN-0004      | Pancit Canton                        |   5580.00
+ CNT-TYK     | 2025-2    |          5 | CN-0007      | Siomai (4 pcs)                       |   4720.00
+(40 rows)
+
+ branch_code | term_code | year_month | monthly_net_sales | mom_change | term_running_total 
+-------------+-----------+------------+-------------------+------------+--------------------
+ BKS-MAIN    | 2025-1    | 2025-08    |         116424.70 |            |          116424.70
+ BKS-MAIN    | 2025-1    | 2025-09    |          43044.70 |  -73380.00 |          159469.40
+ BKS-MAIN    | 2025-1    | 2025-10    |          72134.50 |   29089.80 |          231603.90
+ BKS-MAIN    | 2025-1    | 2025-11    |          63860.30 |   -8274.20 |          295464.20
+ BKS-MAIN    | 2025-1    | 2025-12    |          33024.50 |  -30835.80 |          328488.70
+ BKS-MAIN    | 2025-2    | 2026-01    |         102483.20 |   69458.70 |          102483.20
+ BKS-MAIN    | 2025-2    | 2026-02    |          49869.20 |  -52614.00 |          152352.40
+ BKS-MAIN    | 2025-2    | 2026-03    |          65154.80 |   15285.60 |          217507.20
+ BKS-MAIN    | 2025-2    | 2026-04    |          47292.80 |  -17862.00 |          264800.00
+ BKS-MAIN    | 2025-2    | 2026-05    |          22195.80 |  -25097.00 |          286995.80
+ BKS-QPAV    | 2025-1    | 2025-08    |         101175.60 |            |          101175.60
+ BKS-QPAV    | 2025-1    | 2025-09    |          56301.30 |  -44874.30 |          157476.90
+ BKS-QPAV    | 2025-1    | 2025-10    |          64607.30 |    8306.00 |          222084.20
+ BKS-QPAV    | 2025-1    | 2025-11    |          55824.00 |   -8783.30 |          277908.20
+ BKS-QPAV    | 2025-1    | 2025-12    |          27054.00 |  -28770.00 |          304962.20
+ BKS-QPAV    | 2025-2    | 2026-01    |          89757.90 |   62703.90 |           89757.90
+ BKS-QPAV    | 2025-2    | 2026-02    |          43291.90 |  -46466.00 |          133049.80
+ BKS-QPAV    | 2025-2    | 2026-03    |          68178.40 |   24886.50 |          201228.20
+ BKS-QPAV    | 2025-2    | 2026-04    |          43525.10 |  -24653.30 |          244753.30
+ BKS-QPAV    | 2025-2    | 2026-05    |          27118.50 |  -16406.60 |          271871.80
+ CNT-CARP    | 2025-1    | 2025-08    |          15401.00 |            |           15401.00
+ CNT-CARP    | 2025-1    | 2025-09    |          19752.00 |    4351.00 |           35153.00
+ CNT-CARP    | 2025-1    | 2025-10    |          20171.00 |     419.00 |           55324.00
+ CNT-CARP    | 2025-1    | 2025-11    |          18823.00 |   -1348.00 |           74147.00
+ CNT-CARP    | 2025-1    | 2025-12    |          10555.00 |   -8268.00 |           84702.00
+ CNT-CARP    | 2025-2    | 2026-01    |          13401.00 |    2846.00 |           13401.00
+ CNT-CARP    | 2025-2    | 2026-02    |          19139.00 |    5738.00 |           32540.00
+ CNT-CARP    | 2025-2    | 2026-03    |          22473.00 |    3334.00 |           55013.00
+ CNT-CARP    | 2025-2    | 2026-04    |          19103.00 |   -3370.00 |           74116.00
+ CNT-CARP    | 2025-2    | 2026-05    |          11453.00 |   -7650.00 |           85569.00
+ CNT-TYK     | 2025-1    | 2025-08    |          19462.00 |            |           19462.00
+ CNT-TYK     | 2025-1    | 2025-09    |          20693.00 |    1231.00 |           40155.00
+ CNT-TYK     | 2025-1    | 2025-10    |          21927.00 |    1234.00 |           62082.00
+ CNT-TYK     | 2025-1    | 2025-11    |          18167.00 |   -3760.00 |           80249.00
+ CNT-TYK     | 2025-1    | 2025-12    |          10899.00 |   -7268.00 |           91148.00
+ CNT-TYK     | 2025-2    | 2026-01    |          13969.00 |    3070.00 |           13969.00
+ CNT-TYK     | 2025-2    | 2026-02    |          18766.00 |    4797.00 |           32735.00
+ CNT-TYK     | 2025-2    | 2026-03    |          20399.00 |    1633.00 |           53134.00
+ CNT-TYK     | 2025-2    | 2026-04    |          21943.00 |    1544.00 |           75077.00
+ CNT-TYK     | 2025-2    | 2026-05    |          12780.00 |   -9163.00 |           87857.00
+(40 rows)
+
+ branch_code | full_date  | daily_net_sales | moving_avg_7d 
+-------------+------------+-----------------+---------------
+ CNT-CARP    | 2026-05-19 |          688.00 |        818.57
+ CNT-CARP    | 2026-05-18 |         1434.00 |        807.57
+ CNT-CARP    | 2026-05-16 |          520.00 |        679.14
+ CNT-CARP    | 2026-05-15 |          655.00 |        731.43
+ CNT-CARP    | 2026-05-14 |          560.00 |        785.71
+ CNT-CARP    | 2026-05-13 |         1178.00 |        860.00
+ CNT-CARP    | 2026-05-12 |          695.00 |        803.86
+ CNT-CARP    | 2026-05-11 |          611.00 |        743.14
+ CNT-CARP    | 2026-05-09 |          535.00 |        730.29
+ CNT-CARP    | 2026-05-08 |          886.00 |        798.14
+ CNT-CARP    | 2026-05-07 |         1035.00 |        785.86
+ CNT-CARP    | 2026-05-06 |         1080.00 |        720.57
+ CNT-CARP    | 2026-05-05 |          785.00 |        669.86
+ CNT-CARP    | 2026-05-04 |          270.00 |        602.71
+ CNT-CARP    | 2026-05-02 |          521.00 |        652.71
+ CNT-CARP    | 2026-04-30 |         1010.00 |        785.43
+ CNT-CARP    | 2026-04-29 |          800.00 |        755.43
+ CNT-CARP    | 2026-04-28 |          578.00 |        731.86
+ CNT-CARP    | 2026-04-27 |          725.00 |        735.71
+ CNT-CARP    | 2026-04-25 |          315.00 |        705.71
+(20 rows)
+
+  period_type   | selling_days | avg_daily_net_sales | total_net_sales 
+----------------+--------------+---------------------+-----------------
+ Exam Weeks     |           20 |             2006.40 |        40128.00
+ Non-Exam Weeks |          203 |             1522.90 |       309148.00
+(2 rows)
+
+ college_code |            college_name            | student_buyers | total_net_sales | avg_spend_per_buyer 
+--------------+------------------------------------+----------------+-----------------+---------------------
+ CCS          | College of Computer Studies        |             15 |       199370.00 |            13291.33
+ CBA          | College of Business Administration |              9 |       110972.00 |            12330.22
+ CoS          | College of Science                 |             10 |       115009.00 |            11500.90
+ CoE          | College of Engineering             |             13 |       132412.00 |            10185.54
+ CAL          | College of Arts and Letters        |              5 |        49309.00 |             9861.80
+(5 rows)
+
+ product_code |       product_name       | price_period | unit_price |     valid_from      |      valid_to       | net_units_sold | net_sales 
+--------------+--------------------------+--------------+------------+---------------------+---------------------+----------------+-----------
+ BK-0003      | PE Shirt                 | OLD PRICE    |     350.00 | 1900-01-01 00:00:00 | 2026-05-15 06:00:00 |            298 | 102795.00
+ BK-0003      | PE Shirt                 | NEW PRICE    |     380.00 | 2026-05-15 06:00:00 | 9999-12-31 23:59:59 |              3 |   1140.00
+ CN-0001      | Rice Meal, Chicken Adobo | OLD PRICE    |      85.00 | 1900-01-01 00:00:00 | 2026-05-15 06:00:00 |            519 |  44115.00
+ CN-0001      | Rice Meal, Chicken Adobo | NEW PRICE    |      95.00 | 2026-05-15 06:00:00 | 9999-12-31 23:59:59 |              8 |    760.00
+ CN-0012      | Bottled Water, 500 ml    | OLD PRICE    |      20.00 | 1900-01-01 00:00:00 | 2026-05-15 06:00:00 |            790 |  15800.00
+ CN-0012      | Bottled Water, 500 ml    | NEW PRICE    |      25.00 | 2026-05-15 06:00:00 | 9999-12-31 23:59:59 |             10 |    250.00
+(6 rows)
+
+psql:sql/06_analytics/business_questions.sql:225: NOTICE:  materialized view "mv_daily_branch_sales" does not exist, skipping
+DROP MATERIALIZED VIEW
+                                                                   QUERY PLAN                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=483.31..485.05 rows=58 width=68) (actual time=5.240..5.972 rows=446 loops=1)
+   Group Key: db.branch_code, dd.full_date
+   Buffers: shared hit=11433
+   ->  Sort  (cost=483.31..483.45 rows=58 width=84) (actual time=5.235..5.368 rows=5551 loops=1)
+         Sort Key: db.branch_code, dd.full_date
+         Sort Method: quicksort  Memory: 474kB
+         Buffers: shared hit=11433
+         ->  Nested Loop  (cost=16.56..481.61 rows=58 width=84) (actual time=0.050..3.349 rows=5551 loops=1)
+               Buffers: shared hit=11433
+               ->  Hash Join  (cost=16.41..471.61 rows=58 width=84) (actual time=0.047..1.336 rows=5551 loops=1)
+                     Hash Cond: (fs.branch_key = db.branch_key)
+                     Buffers: shared hit=331
+                     ->  Seq Scan on fct_sales fs  (cost=0.00..429.00 rows=9900 width=56) (actual time=0.026..0.397 rows=9359 loops=1)
+                           Buffers: shared hit=330
+                     ->  Hash  (cost=16.38..16.38 rows=3 width=36) (actual time=0.003..0.004 rows=2 loops=1)
+                           Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                           Buffers: shared hit=1
+                           ->  Seq Scan on dim_branch db  (cost=0.00..16.38 rows=3 width=36) (actual time=0.002..0.002 rows=2 loops=1)
+                                 Filter: (branch_type = 'CANTEEN'::text)
+                                 Rows Removed by Filter: 2
+                                 Buffers: shared hit=1
+               ->  Index Scan using dim_date_pkey on dim_date dd  (cost=0.15..0.17 rows=1 width=8) (actual time=0.000..0.000 rows=1 loops=5551)
+                     Index Cond: (date_key = fs.date_key)
+                     Buffers: shared hit=11102
+ Planning Time: 0.114 ms
+ Execution Time: 5.999 ms
+(26 rows)
+
+SELECT 886
+ANALYZE
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
+ Seq Scan on mv_daily_branch_sales  (cost=0.00..19.08 rows=446 width=17) (actual time=0.003..0.056 rows=446 loops=1)
+   Filter: (branch_type = 'CANTEEN'::text)
+   Rows Removed by Filter: 440
+   Buffers: shared hit=8
+ Planning:
+   Buffers: shared hit=17
+ Planning Time: 0.054 ms
+ Execution Time: 0.068 ms
+(8 rows)
+

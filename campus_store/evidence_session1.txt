@@ -1,0 +1,300 @@
+        tbl         | src_cnt | stg_cnt 
+--------------------+---------+---------
+ branches           |       4 |       4
+ products           |      41 |      41
+ customers          |      76 |      76
+ academic_calendar  |       3 |       3
+ sales              |    8815 |    8815
+ enroll_students    |      73 |      73
+ enroll_courses     |      33 |      33
+ enroll_enrollments |     106 |     106
+(8 rows)
+
+     rule_code      |                                      rule_description                                      | action_taken | rows_touched 
+--------------------+--------------------------------------------------------------------------------------------+--------------+--------------
+ R1_CODE_CASE_SPACE | Trim spaces and uppercase branch_code, product_code, txn_type, payment_method, customer_id | FIX          |          332
+ R2_DATE_FORMAT     | Parse ISO, DD-Mon-YYYY, and MM/DD/YYYY sold_at strings into timestamp                      | FIX          |          221
+ R3_CURRENCY_COMMA  | Strip PHP prefix and thousands commas from unit_price                                      | FIX          |           78
+ R4_BLANK_DISCOUNT  | Default empty discount string to 0.00                                                      | FIX          |          162
+ R5_DEDUP_LINES     | Deduplicate (receipt_no, line_no) keeping newest updated_at                                | FIX          |           15
+(5 rows)
+
+   dim_tbl    | count 
+--------------+-------
+ dim_term     |     4
+ dim_date     |   365
+ dim_college  |     5
+ dim_program  |    12
+ dim_student  |    70
+ dim_branch   |     4
+ dim_product  |    40
+ dim_customer |    76
+(8 rows)
+
+ term_key | term_code | academic_year |    term_name     | start_date | end_date 
+----------+-----------+---------------+------------------+------------+----------
+       -1 | NO-TERM   | N/A           | No Academic Term |            | 
+(1 row)
+
+ customer_key | customer_id | customer_type | student_id | staff_no 
+--------------+-------------+---------------+------------+----------
+           -1 | UNKNOWN     | UNKNOWN       |            | 
+(1 row)
+
+ fct_rows | missing_fk_rows 
+----------+-----------------
+     8780 |               0
+(1 row)
+
+ college_code |            college_name            
+--------------+------------------------------------
+ CAL          | College of Arts and Letters
+ CBA          | College of Business Administration
+ CCS          | College of Computer Studies
+ CoE          | College of Engineering
+ CoS          | College of Science
+(5 rows)
+
+ student_buyers | in_dim_student | not_in_dim_student 
+----------------+----------------+--------------------
+             57 |             55 |                  2
+(1 row)
+
+                       reject_reason                        | cnt 
+------------------------------------------------------------+-----
+ Quantity must be a positive integer (> 0)                  |   5
+ line_total does not equal quantity * unit_price - discount |   4
+ Unparseable or invalid sold_at timestamp                   |   3
+ Unknown product_code: ZZ-999                               |   2
+ Unknown branch_code: CNT-XXX                               |   2
+ Invalid txn_type: SLAE                                     |   1
+ Unknown product_code: CN-0099                              |   1
+ Unknown product_code:                                      |   1
+ Unknown product_code: BK-0000                              |   1
+(9 rows)
+
+       receipt_no       | line_no | quantity | unit_price | discount | line_total |               reject_reason               
+------------------------+---------+----------+------------+----------+------------+-------------------------------------------
+ BKS-MAIN-20250804-0007 | 3       |          | 15.00      | 0.00     | 30.00      | Quantity must be a positive integer (> 0)
+ BKS-MAIN-20260113-0004 | 3       | 1        | 1150.00    | 0.00     | 1150.00    | Unknown product_code: 
+ BKS-QPAV-20250804-0005 | 2       | 1        | 55.00      | 0.00     | 55.00      | Unparseable or invalid sold_at timestamp
+(3 rows)
+
+                                                                                                                                                                                                                       QUERY PLAN                                                                                                                                                                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join  (cost=68.41..753.75 rows=19 width=46) (actual time=0.480..48.304 rows=8780 loops=1)
+   Buffers: shared hit=45137
+   ->  Nested Loop  (cost=68.27..750.53 rows=19 width=46) (actual time=0.473..37.735 rows=8780 loops=1)
+         Buffers: shared hit=35456
+         ->  Nested Loop  (cost=68.11..749.02 rows=19 width=82) (actual time=0.453..35.352 rows=8780 loops=1)
+               Buffers: shared hit=35448
+               ->  Nested Loop  (cost=67.96..745.68 rows=19 width=82) (actual time=0.431..29.215 rows=8780 loops=1)
+                     Buffers: shared hit=17888
+                     ->  Hash Semi Join  (cost=67.82..732.53 rows=67 width=117) (actual time=0.418..11.443 rows=8780 loops=1)
+                           Hash Cond: (d.b_code_clean = upper(TRIM(BOTH FROM stg_branches.branch_code)))
+                           Buffers: shared hit=328
+                           ->  Hash Semi Join  (cost=48.22..707.95 rows=133 width=85) (actual time=0.386..8.373 rows=8782 loops=1)
+                                 Hash Cond: (d.p_code_clean = int_products_clean.product_code)
+                                 Buffers: shared hit=327
+                                 ->  Seq Scan on int_sales_deduped d  (cost=0.00..650.56 rows=2930 width=53) (actual time=0.015..6.537 rows=8787 loops=1)
+                                       Filter: ((sold_at_ts IS NOT NULL) AND (qty_int IS NOT NULL) AND (unit_price_num IS NOT NULL) AND (discount_num IS NOT NULL) AND (line_total_num IS NOT NULL) AND (txn_clean = ANY ('{SALE,REFUND}'::text[])) AND (qty_int > 0) AND (unit_price_num >= '0'::numeric) AND (discount_num >= '0'::numeric) AND (rn = 1) AND (abs(((((qty_int)::numeric * unit_price_num) - discount_num) - line_total_num)) <= 0.01))
+                                       Rows Removed by Filter: 28
+                                       Buffers: shared hit=320
+                                 ->  Hash  (cost=48.19..48.19 rows=2 width=32) (actual time=0.366..0.367 rows=40 loops=1)
+                                       Buckets: 1024  Batches: 1  Memory Usage: 10kB
+                                       Buffers: shared hit=7
+                                       ->  Subquery Scan on int_products_clean  (cost=32.00..48.19 rows=2 width=32) (actual time=0.300..0.355 rows=40 loops=1)
+                                             Buffers: shared hit=7
+                                             ->  Subquery Scan on ranked  (cost=32.00..48.17 rows=2 width=152) (actual time=0.300..0.349 rows=40 loops=1)
+                                                   Filter: (ranked.rn = 1)
+                                                   Buffers: shared hit=7
+                                                   ->  WindowAgg  (cost=32.00..44.32 rows=308 width=168) (actual time=0.299..0.339 rows=40 loops=1)
+                                                         Run Condition: (row_number() OVER (?) <= 1)
+                                                         Buffers: shared hit=7
+                                                         ->  Sort  (cost=32.00..32.77 rows=308 width=80) (actual time=0.291..0.295 rows=41 loops=1)
+                                                               Sort Key: (upper(TRIM(BOTH FROM stg_products.product_code))), ((TRIM(BOTH FROM stg_products.updated_at))::timestamp without time zone) DESC, stg_products.loaded_at DESC, (TRIM(BOTH FROM stg_products.product_name))
+                                                               Sort Method: quicksort  Memory: 27kB
+                                                               Buffers: shared hit=7
+                                                               ->  Seq Scan on stg_products  (cost=0.00..19.27 rows=308 width=80) (actual time=0.016..0.095 rows=41 loops=1)
+                                                                     Filter: (TRIM(BOTH FROM COALESCE(product_code, ''::text)) <> ''::text)
+                                                                     Buffers: shared hit=1
+                           ->  Hash  (cost=15.25..15.25 rows=348 width=32) (actual time=0.027..0.027 rows=4 loops=1)
+                                 Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                 Buffers: shared hit=1
+                                 ->  Seq Scan on stg_branches  (cost=0.00..15.25 rows=348 width=32) (actual time=0.015..0.016 rows=4 loops=1)
+                                       Filter: (TRIM(BOTH FROM COALESCE(branch_code, ''::text)) <> ''::text)
+                                       Buffers: shared hit=1
+                     ->  Index Scan using dim_product_product_code_valid_from_key on dim_product dp  (cost=0.15..0.19 rows=1 width=52) (actual time=0.002..0.002 rows=1 loops=8780)
+                           Index Cond: ((product_code = d.p_code_clean) AND (valid_from <= d.sold_at_ts))
+                           Filter: (d.sold_at_ts < valid_to)
+                           Buffers: shared hit=17560
+               ->  Index Scan using dim_date_full_date_key on dim_date dd  (cost=0.15..0.18 rows=1 width=12) (actual time=0.000..0.000 rows=1 loops=8780)
+                     Index Cond: (full_date = (d.sold_at_ts)::date)
+                     Buffers: shared hit=17560
+         ->  Memoize  (cost=0.16..0.19 rows=1 width=36) (actual time=0.000..0.000 rows=1 loops=8780)
+               Cache Key: d.b_code_clean
+               Cache Mode: logical
+               Hits: 8776  Misses: 4  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+               Buffers: shared hit=8
+               ->  Index Scan using dim_branch_branch_code_key on dim_branch db  (cost=0.15..0.18 rows=1 width=36) (actual time=0.006..0.006 rows=1 loops=4)
+                     Index Cond: (branch_code = d.b_code_clean)
+                     Buffers: shared hit=8
+   ->  Index Scan using dim_customer_customer_id_key on dim_customer dc  (cost=0.14..0.16 rows=1 width=10) (actual time=0.001..0.001 rows=1 loops=8780)
+         Index Cond: (customer_id = d.c_id_clean)
+         Buffers: shared hit=9681
+ Planning:
+   Buffers: shared hit=333 dirtied=1
+ Planning Time: 5.071 ms
+ Execution Time: 48.678 ms
+(64 rows)
+
+        tbl         | src_cnt | stg_cnt 
+--------------------+---------+---------
+ branches           |       4 |       4
+ products           |      41 |      41
+ customers          |      76 |      76
+ academic_calendar  |       3 |       3
+ sales              |    8815 |    8815
+ enroll_students    |      73 |      73
+ enroll_courses     |      33 |      33
+ enroll_enrollments |     106 |     106
+(8 rows)
+
+     rule_code      |                                      rule_description                                      | action_taken | rows_touched 
+--------------------+--------------------------------------------------------------------------------------------+--------------+--------------
+ R1_CODE_CASE_SPACE | Trim spaces and uppercase branch_code, product_code, txn_type, payment_method, customer_id | FIX          |          332
+ R2_DATE_FORMAT     | Parse ISO, DD-Mon-YYYY, and MM/DD/YYYY sold_at strings into timestamp                      | FIX          |          221
+ R3_CURRENCY_COMMA  | Strip PHP prefix and thousands commas from unit_price                                      | FIX          |           78
+ R4_BLANK_DISCOUNT  | Default empty discount string to 0.00                                                      | FIX          |          162
+ R5_DEDUP_LINES     | Deduplicate (receipt_no, line_no) keeping newest updated_at                                | FIX          |           15
+(5 rows)
+
+   dim_tbl    | count 
+--------------+-------
+ dim_term     |     4
+ dim_date     |   365
+ dim_college  |     5
+ dim_program  |    12
+ dim_student  |    70
+ dim_branch   |     4
+ dim_product  |    40
+ dim_customer |    76
+(8 rows)
+
+ term_key | term_code | academic_year |    term_name     | start_date | end_date 
+----------+-----------+---------------+------------------+------------+----------
+       -1 | NO-TERM   | N/A           | No Academic Term |            | 
+(1 row)
+
+ customer_key | customer_id | customer_type | student_id | staff_no 
+--------------+-------------+---------------+------------+----------
+           -1 | UNKNOWN     | UNKNOWN       |            | 
+(1 row)
+
+ fct_rows | missing_fk_rows 
+----------+-----------------
+     8780 |               0
+(1 row)
+
+ college_code |            college_name            
+--------------+------------------------------------
+ CAL          | College of Arts and Letters
+ CBA          | College of Business Administration
+ CCS          | College of Computer Studies
+ CoE          | College of Engineering
+ CoS          | College of Science
+(5 rows)
+
+ student_buyers | in_dim_student | not_in_dim_student 
+----------------+----------------+--------------------
+             57 |             55 |                  2
+(1 row)
+
+                       reject_reason                        | cnt 
+------------------------------------------------------------+-----
+ Quantity must be a positive integer (> 0)                  |   5
+ line_total does not equal quantity * unit_price - discount |   4
+ Unparseable or invalid sold_at timestamp                   |   3
+ Unknown product_code: ZZ-999                               |   2
+ Unknown branch_code: CNT-XXX                               |   2
+ Invalid txn_type: SLAE                                     |   1
+ Unknown product_code: CN-0099                              |   1
+ Unknown product_code:                                      |   1
+ Unknown product_code: BK-0000                              |   1
+(9 rows)
+
+       receipt_no       | line_no | quantity | unit_price | discount | line_total |               reject_reason               
+------------------------+---------+----------+------------+----------+------------+-------------------------------------------
+ BKS-MAIN-20250804-0007 | 3       |          | 15.00      | 0.00     | 30.00      | Quantity must be a positive integer (> 0)
+ BKS-MAIN-20260113-0004 | 3       | 1        | 1150.00    | 0.00     | 1150.00    | Unknown product_code: 
+ BKS-QPAV-20250804-0005 | 2       | 1        | 55.00      | 0.00     | 55.00      | Unparseable or invalid sold_at timestamp
+(3 rows)
+
+                                                                                                                                                                                                                       QUERY PLAN                                                                                                                                                                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join  (cost=68.41..753.75 rows=19 width=46) (actual time=0.122..36.161 rows=8780 loops=1)
+   Buffers: shared hit=45131
+   ->  Nested Loop  (cost=68.27..750.53 rows=19 width=46) (actual time=0.120..28.288 rows=8780 loops=1)
+         Buffers: shared hit=35450
+         ->  Nested Loop  (cost=68.11..749.02 rows=19 width=82) (actual time=0.114..26.498 rows=8780 loops=1)
+               Buffers: shared hit=35442
+               ->  Nested Loop  (cost=67.96..745.68 rows=19 width=82) (actual time=0.112..21.879 rows=8780 loops=1)
+                     Buffers: shared hit=17882
+                     ->  Hash Semi Join  (cost=67.82..732.53 rows=67 width=117) (actual time=0.109..8.564 rows=8780 loops=1)
+                           Hash Cond: (d.b_code_clean = upper(TRIM(BOTH FROM stg_branches.branch_code)))
+                           Buffers: shared hit=322
+                           ->  Hash Semi Join  (cost=48.22..707.95 rows=133 width=85) (actual time=0.102..6.241 rows=8782 loops=1)
+                                 Hash Cond: (d.p_code_clean = int_products_clean.product_code)
+                                 Buffers: shared hit=321
+                                 ->  Seq Scan on int_sales_deduped d  (cost=0.00..650.56 rows=2930 width=53) (actual time=0.004..5.078 rows=8787 loops=1)
+                                       Filter: ((sold_at_ts IS NOT NULL) AND (qty_int IS NOT NULL) AND (unit_price_num IS NOT NULL) AND (discount_num IS NOT NULL) AND (line_total_num IS NOT NULL) AND (txn_clean = ANY ('{SALE,REFUND}'::text[])) AND (qty_int > 0) AND (unit_price_num >= '0'::numeric) AND (discount_num >= '0'::numeric) AND (rn = 1) AND (abs(((((qty_int)::numeric * unit_price_num) - discount_num) - line_total_num)) <= 0.01))
+                                       Rows Removed by Filter: 28
+                                       Buffers: shared hit=320
+                                 ->  Hash  (cost=48.19..48.19 rows=2 width=32) (actual time=0.097..0.098 rows=40 loops=1)
+                                       Buckets: 1024  Batches: 1  Memory Usage: 10kB
+                                       Buffers: shared hit=1
+                                       ->  Subquery Scan on int_products_clean  (cost=32.00..48.19 rows=2 width=32) (actual time=0.079..0.095 rows=40 loops=1)
+                                             Buffers: shared hit=1
+                                             ->  Subquery Scan on ranked  (cost=32.00..48.17 rows=2 width=152) (actual time=0.079..0.093 rows=40 loops=1)
+                                                   Filter: (ranked.rn = 1)
+                                                   Buffers: shared hit=1
+                                                   ->  WindowAgg  (cost=32.00..44.32 rows=308 width=168) (actual time=0.078..0.090 rows=40 loops=1)
+                                                         Run Condition: (row_number() OVER (?) <= 1)
+                                                         Buffers: shared hit=1
+                                                         ->  Sort  (cost=32.00..32.77 rows=308 width=80) (actual time=0.076..0.077 rows=41 loops=1)
+                                                               Sort Key: (upper(TRIM(BOTH FROM stg_products.product_code))), ((TRIM(BOTH FROM stg_products.updated_at))::timestamp without time zone) DESC, stg_products.loaded_at DESC, (TRIM(BOTH FROM stg_products.product_name))
+                                                               Sort Method: quicksort  Memory: 27kB
+                                                               Buffers: shared hit=1
+                                                               ->  Seq Scan on stg_products  (cost=0.00..19.27 rows=308 width=80) (actual time=0.004..0.027 rows=41 loops=1)
+                                                                     Filter: (TRIM(BOTH FROM COALESCE(product_code, ''::text)) <> ''::text)
+                                                                     Buffers: shared hit=1
+                           ->  Hash  (cost=15.25..15.25 rows=348 width=32) (actual time=0.005..0.005 rows=4 loops=1)
+                                 Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                 Buffers: shared hit=1
+                                 ->  Seq Scan on stg_branches  (cost=0.00..15.25 rows=348 width=32) (actual time=0.002..0.003 rows=4 loops=1)
+                                       Filter: (TRIM(BOTH FROM COALESCE(branch_code, ''::text)) <> ''::text)
+                                       Buffers: shared hit=1
+                     ->  Index Scan using dim_product_product_code_valid_from_key on dim_product dp  (cost=0.15..0.19 rows=1 width=52) (actual time=0.001..0.001 rows=1 loops=8780)
+                           Index Cond: ((product_code = d.p_code_clean) AND (valid_from <= d.sold_at_ts))
+                           Filter: (d.sold_at_ts < valid_to)
+                           Buffers: shared hit=17560
+               ->  Index Scan using dim_date_full_date_key on dim_date dd  (cost=0.15..0.18 rows=1 width=12) (actual time=0.000..0.000 rows=1 loops=8780)
+                     Index Cond: (full_date = (d.sold_at_ts)::date)
+                     Buffers: shared hit=17560
+         ->  Memoize  (cost=0.16..0.19 rows=1 width=36) (actual time=0.000..0.000 rows=1 loops=8780)
+               Cache Key: d.b_code_clean
+               Cache Mode: logical
+               Hits: 8776  Misses: 4  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+               Buffers: shared hit=8
+               ->  Index Scan using dim_branch_branch_code_key on dim_branch db  (cost=0.15..0.18 rows=1 width=36) (actual time=0.002..0.002 rows=1 loops=4)
+                     Index Cond: (branch_code = d.b_code_clean)
+                     Buffers: shared hit=8
+   ->  Index Scan using dim_customer_customer_id_key on dim_customer dc  (cost=0.14..0.16 rows=1 width=10) (actual time=0.001..0.001 rows=1 loops=8780)
+         Index Cond: (customer_id = d.c_id_clean)
+         Buffers: shared hit=9681
+ Planning:
+   Buffers: shared hit=4
+ Planning Time: 0.764 ms
+ Execution Time: 36.395 ms
+(64 rows)
+
